@@ -65,6 +65,7 @@ extern "C" {
 
 #define USB_CDC_CONFIG_DESC_SIZ                     67U
 #define USB_MIDI_CONFIG_DESC_SIZ                     101U
+#define USB_MIDI_AUDIO_CONFIG_DESC_SIZ               258U
 #define CDC_DATA_HS_IN_PACKET_SIZE                  CDC_DATA_HS_MAX_PACKET_SIZE
 #define CDC_DATA_HS_OUT_PACKET_SIZE                 CDC_DATA_HS_MAX_PACKET_SIZE
 
@@ -149,6 +150,7 @@ extern USBD_ClassTypeDef USBD_CDC;
 // these are used to hack in an optional MIDI mode
 #define USBD_MODE_CDC  0
 #define USBD_MODE_MIDI 1
+#define USBD_MODE_MIDI_AUDIO 2
 extern uint8_t usbd_mode;
 
 /**

@@ -57,6 +57,7 @@ EndBSPDependencies */
 
 /* Includes ------------------------------------------------------------------*/
 #include "usbd_cdc.h"
+#include "usbd_uac.h"
 #include "usbd_ctlreq.h"
 
 
@@ -137,6 +138,20 @@ __ALIGN_BEGIN static uint8_t USBD_CDC_DeviceQualifierDesc[USB_LEN_DEV_QUALIFIER_
   */
 
 
+
+static uint8_t USBD_CDC_SOF(USBD_HandleTypeDef *pdev)
+{
+  return (usbd_mode == USBD_MODE_MIDI_AUDIO) ? uac_sof(pdev) : (uint8_t)USBD_OK;
+}
+static uint8_t USBD_CDC_IsoInIncomplete(USBD_HandleTypeDef *pdev, uint8_t epnum)
+{
+  return (usbd_mode == USBD_MODE_MIDI_AUDIO) ? uac_iso_in_incomplete(pdev, epnum) : (uint8_t)USBD_OK;
+}
+static uint8_t USBD_CDC_IsoOutIncomplete(USBD_HandleTypeDef *pdev, uint8_t epnum)
+{
+  return (usbd_mode == USBD_MODE_MIDI_AUDIO) ? uac_iso_out_incomplete(pdev, epnum) : (uint8_t)USBD_OK;
+}
+
 /* CDC interface class callbacks structure */
 USBD_ClassTypeDef  USBD_CDC =
 {
@@ -147,9 +162,9 @@ USBD_ClassTypeDef  USBD_CDC =
   USBD_CDC_EP0_RxReady,
   USBD_CDC_DataIn,
   USBD_CDC_DataOut,
-  NULL,
-  NULL,
-  NULL,
+  USBD_CDC_SOF,
+  USBD_CDC_IsoInIncomplete,
+  USBD_CDC_IsoOutIncomplete,
 #ifdef USE_USBD_COMPOSITE
   NULL,
   NULL,
@@ -192,6 +207,51 @@ __ALIGN_BEGIN uint8_t USBD_MIDI_CfgDesc[USB_MIDI_CONFIG_DESC_SIZ] __ALIGN_END =
   0x05, 0x25, 0x01, 0x01, 0x01,
 
   // IN endpoint descriptor
+  0x09, 0x05, CDC_IN_EP, 0x02, 0x40, 0x00, 0x00, 0x00, 0x00,
+  0x05, 0x25, 0x01, 0x01, 0x03
+};
+
+
+// MIDI + 2in/2out USB audio (UAC 1.0, 48 kHz, 16-bit)
+#define UAC_FMT(link) \
+  0x07, 0x24, 0x01, link, 0x01, 0x01, 0x00,                       /* CS AS general */ \
+  0x0B, 0x24, 0x02, 0x01, 0x02, 0x02, 0x10, 0x01, 0x80, 0xBB, 0x00 /* Type I, 2ch, 16-bit, 48000 */
+__ALIGN_BEGIN uint8_t USBD_MIDI_AUDIO_CfgDesc[USB_MIDI_AUDIO_CONFIG_DESC_SIZ] __ALIGN_END =
+{
+  0x09, 0x02, LOBYTE(USB_MIDI_AUDIO_CONFIG_DESC_SIZ), HIBYTE(USB_MIDI_AUDIO_CONFIG_DESC_SIZ), 0x04, 0x01, 0x00, 0xc0, 0x50,
+
+  // Audio control interface 0
+  0x09, 0x04, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00,
+  0x0B, 0x24, 0x01, 0x00, 0x01, 0x35, 0x00, 0x03, 0x01, 0x02, 0x03, // header: 3 streaming ifs
+  0x0C, 0x24, 0x02, 0x01, 0x01, 0x01, 0x00, 0x02, 0x03, 0x00, 0x00, 0x00, // IT1 USB streaming
+  0x09, 0x24, 0x03, 0x02, 0x01, 0x03, 0x00, 0x01, 0x00,                   // OT2 speaker <- IT1
+  0x0C, 0x24, 0x02, 0x03, 0x03, 0x06, 0x00, 0x02, 0x03, 0x00, 0x00, 0x00, // IT3 line connector
+  0x09, 0x24, 0x03, 0x04, 0x01, 0x01, 0x00, 0x03, 0x00,                   // OT4 USB streaming <- IT3
+
+  // Playback (host -> device): interface 1
+  0x09, 0x04, 0x01, 0x00, 0x00, 0x01, 0x02, 0x00, 0x00,
+  0x09, 0x04, 0x01, 0x01, 0x02, 0x01, 0x02, 0x00, 0x00,
+  UAC_FMT(0x01),
+  0x09, 0x05, UAC_OUT_EP, 0x05, LOBYTE(UAC_MAX_PACKET), HIBYTE(UAC_MAX_PACKET), 0x01, 0x00, UAC_FB_EP,
+  0x07, 0x25, 0x01, 0x00, 0x00, 0x00, 0x00,
+  0x09, 0x05, UAC_FB_EP, 0x11, 0x03, 0x00, 0x01, 0x03, 0x00,
+
+  // Record (device -> host): interface 2
+  0x09, 0x04, 0x02, 0x00, 0x00, 0x01, 0x02, 0x00, 0x00,
+  0x09, 0x04, 0x02, 0x01, 0x01, 0x01, 0x02, 0x00, 0x00,
+  UAC_FMT(0x04),
+  0x09, 0x05, UAC_IN_EP, 0x05, LOBYTE(UAC_MAX_PACKET), HIBYTE(UAC_MAX_PACKET), 0x01, 0x00, 0x00,
+  0x07, 0x25, 0x01, 0x00, 0x00, 0x00, 0x00,
+
+  // MIDI streaming: interface 3
+  0x09, 0x04, 0x03, 0x00, 0x02, 0x01, 0x03, 0x00, 0x00,
+  0x07, 0x24, 0x01, 0x00, 0x01, 0x41, 0x00,
+  0x06, 0x24, 0x02, 0x01, 0x01, 0x00,
+  0x06, 0x24, 0x02, 0x02, 0x02, 0x00,
+  0x09, 0x24, 0x03, 0x01, 0x03, 0x01, 0x02, 0x01, 0x00,
+  0x09, 0x24, 0x03, 0x02, 0x06, 0x01, 0x01, 0x01, 0x00,
+  0x09, 0x05, CDC_OUT_EP, 0x02, 0x40, 0x00, 0x00, 0x00, 0x00,
+  0x05, 0x25, 0x01, 0x01, 0x01,
   0x09, 0x05, CDC_IN_EP, 0x02, 0x40, 0x00, 0x00, 0x00, 0x00,
   0x05, 0x25, 0x01, 0x01, 0x03
 };
@@ -554,9 +614,16 @@ static uint8_t USBD_CDC_Init(USBD_HandleTypeDef *pdev, uint8_t cfgidx)
     pdev->ep_in[CDCCmdEpAdd & 0xFU].bInterval = CDC_FS_BINTERVAL;
   }
 
+  if (usbd_mode == USBD_MODE_MIDI_AUDIO)
+  {
+    uac_init(pdev);  /* endpoint 2 and 3 belong to the audio streams */
+  }
+  else
+  {
   /* Open Command IN EP */
   (void)USBD_LL_OpenEP(pdev, CDCCmdEpAdd, USBD_EP_TYPE_INTR, CDC_CMD_PACKET_SIZE);
   pdev->ep_in[CDCCmdEpAdd & 0xFU].is_used = 1U;
+  }
 
   hcdc->RxBuffer = NULL;
 
@@ -615,10 +682,17 @@ static uint8_t USBD_CDC_DeInit(USBD_HandleTypeDef *pdev, uint8_t cfgidx)
   (void)USBD_LL_CloseEP(pdev, CDCOutEpAdd);
   pdev->ep_out[CDCOutEpAdd & 0xFU].is_used = 0U;
 
+  if (usbd_mode == USBD_MODE_MIDI_AUDIO)
+  {
+    uac_deinit(pdev);
+  }
+  else
+  {
   /* Close Command IN EP */
   (void)USBD_LL_CloseEP(pdev, CDCCmdEpAdd);
   pdev->ep_in[CDCCmdEpAdd & 0xFU].is_used = 0U;
   pdev->ep_in[CDCCmdEpAdd & 0xFU].bInterval = 0U;
+  }
 
   /* DeInit  physical Interface components */
   if (pdev->pClassDataCmsit[pdev->classId] != NULL)
@@ -651,6 +725,15 @@ static uint8_t USBD_CDC_Setup(USBD_HandleTypeDef *pdev,
   if (hcdc == NULL)
   {
     return (uint8_t)USBD_FAIL;
+  }
+
+  if (usbd_mode == USBD_MODE_MIDI_AUDIO)
+  {
+    uint8_t uret = USBD_OK;
+    if (uac_setup(pdev, req, &uret) != 0)
+    {
+      return uret;
+    }
   }
 
   switch (req->bmRequest & USB_REQ_TYPE_MASK)
@@ -748,6 +831,11 @@ static uint8_t USBD_CDC_DataIn(USBD_HandleTypeDef *pdev, uint8_t epnum)
   USBD_CDC_HandleTypeDef *hcdc;
   PCD_HandleTypeDef *hpcd = (PCD_HandleTypeDef *)pdev->pData;
 
+  if (usbd_mode == USBD_MODE_MIDI_AUDIO && (epnum & 0xFU) >= 2U)
+  {
+    return uac_data_in(pdev, epnum);
+  }
+
   if (pdev->pClassDataCmsit[pdev->classId] == NULL)
   {
     return (uint8_t)USBD_FAIL;
@@ -787,6 +875,11 @@ static uint8_t USBD_CDC_DataIn(USBD_HandleTypeDef *pdev, uint8_t epnum)
 static uint8_t USBD_CDC_DataOut(USBD_HandleTypeDef *pdev, uint8_t epnum)
 {
   USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef *)pdev->pClassDataCmsit[pdev->classId];
+
+  if (usbd_mode == USBD_MODE_MIDI_AUDIO && (epnum & 0xFU) >= 2U)
+  {
+    return uac_data_out(pdev, epnum);
+  }
 
   if (pdev->pClassDataCmsit[pdev->classId] == NULL)
   {
@@ -846,6 +939,11 @@ static uint8_t *USBD_CDC_GetFSCfgDesc(uint16_t *length)
       *length = sizeof (USBD_CDC_CfgFSDesc);
       return USBD_CDC_CfgFSDesc;
     }
+    case USBD_MODE_MIDI_AUDIO:
+    {
+      *length = sizeof (USBD_MIDI_AUDIO_CfgDesc);
+      return USBD_MIDI_AUDIO_CfgDesc;
+    }
     case USBD_MODE_MIDI:
     {
       *length = sizeof (USBD_MIDI_CfgDesc);
@@ -872,6 +970,11 @@ static uint8_t *USBD_CDC_GetHSCfgDesc(uint16_t *length)
       *length = sizeof (USBD_CDC_CfgHSDesc);
       return USBD_CDC_CfgHSDesc;
     }
+    case USBD_MODE_MIDI_AUDIO:
+    {
+      *length = sizeof (USBD_MIDI_AUDIO_CfgDesc);
+      return USBD_MIDI_AUDIO_CfgDesc;
+    }
     case USBD_MODE_MIDI:
     {
       *length = sizeof (USBD_MIDI_CfgDesc);
@@ -897,6 +1000,11 @@ static uint8_t *USBD_CDC_GetOtherSpeedCfgDesc(uint16_t *length)
     {
       *length = sizeof (USBD_CDC_OtherSpeedCfgDesc);
       return USBD_CDC_OtherSpeedCfgDesc;
+    }
+    case USBD_MODE_MIDI_AUDIO:
+    {
+      *length = sizeof (USBD_MIDI_AUDIO_CfgDesc);
+      return USBD_MIDI_AUDIO_CfgDesc;
     }
     case USBD_MODE_MIDI:
     {

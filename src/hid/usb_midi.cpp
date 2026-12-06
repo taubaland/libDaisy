@@ -1,15 +1,20 @@
 #include "system.h"
 #include "usbd_cdc.h"
+#ifndef DAISY_NO_USB_HOST
 #include "usbh_midi.h"
+#endif
+#include "usbd_uac.h"
 #include "hid/usb_midi.h"
 #include <cassert>
 
+#ifndef DAISY_NO_USB_HOST
 extern "C"
 {
     extern USBH_HandleTypeDef hUsbHostHS;
 }
 
 #define pUSB_Host &hUsbHostHS
+#endif
 
 using namespace daisy;
 
@@ -89,11 +94,13 @@ void ReceiveCallback(uint8_t* buffer, uint32_t* length)
     }
 }
 
+#ifndef DAISY_NO_USB_HOST
 static void HostReceiveCallback(uint8_t* buffer, size_t sz, void* pUser)
 {
     uint32_t len = sz;
     ReceiveCallback(buffer, &len);
 }
+#endif
 
 void MidiUsbTransport::Impl::Init(Config config)
 {
@@ -106,15 +113,17 @@ void MidiUsbTransport::Impl::Init(Config config)
     config_    = config;
     rx_active_ = false;
 
+#ifndef DAISY_NO_USB_HOST
     if(config_.periph == Config::HOST)
     {
         System::Delay(10);
         USBH_MIDI_SetReceiveCallback(pUSB_Host, HostReceiveCallback, nullptr);
     }
     else
+#endif
     {
         // This tells the USB middleware to send out MIDI descriptors instead of CDC
-        usbd_mode = USBD_MODE_MIDI;
+        usbd_mode = config_.usb_audio ? USBD_MODE_MIDI_AUDIO : USBD_MODE_MIDI;
 
         UsbHandle::UsbPeriph periph = UsbHandle::FS_INTERNAL;
         if(config_.periph == Config::EXTERNAL)
@@ -135,6 +144,7 @@ void MidiUsbTransport::Impl::Tx(uint8_t* buffer, size_t size)
     MidiToUsb(buffer, size);
     do
     {
+#ifndef DAISY_NO_USB_HOST
         if(config_.periph == Config::HOST)
         {
             MIDI_ErrorTypeDef result;
@@ -142,6 +152,7 @@ void MidiUsbTransport::Impl::Tx(uint8_t* buffer, size_t size)
             should_retry = (result == MIDI_BUSY) && attempt_count--;
         }
         else
+#endif
         {
             UsbHandle::Result result;
             if(config_.periph == Config::EXTERNAL)

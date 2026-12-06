@@ -170,6 +170,7 @@ USBD_FS_USRStringDesc(USBD_SpeedTypeDef speed, uint8_t idx, uint16_t *length);
   * @{
   */
 
+extern uint8_t usbd_mode;
 USBD_DescriptorsTypeDef FS_Desc = {USBD_FS_DeviceDescriptor,
                                    USBD_FS_LangIDStrDescriptor,
                                    USBD_FS_ManufacturerStrDescriptor,
@@ -460,6 +461,13 @@ uint8_t *USBD_HS_USR_BOSDescriptor(USBD_SpeedTypeDef speed, uint16_t *length)
 uint8_t *USBD_FS_DeviceDescriptor(USBD_SpeedTypeDef speed, uint16_t *length)
 {
     UNUSED(speed);
+    if(usbd_mode == 2) // MIDI + audio: class lives in the interfaces, own PID
+    {
+        USBD_FS_DeviceDesc[4]  = 0x00;
+        USBD_FS_DeviceDesc[5]  = 0x00;
+        USBD_FS_DeviceDesc[10] = LOBYTE(0xDA17);
+        USBD_FS_DeviceDesc[11] = HIBYTE(0xDA17);
+    }
     *length = sizeof(USBD_FS_DeviceDesc);
     return USBD_FS_DeviceDesc;
 }

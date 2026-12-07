@@ -41,7 +41,11 @@ class MidiUsbTransport
          */
         uint8_t tx_retry_count;
 
-        Config() : periph(INTERNAL), tx_retry_count(3) {}
+        /** Also present 2-in/2-out USB audio (INTERNAL port only). The audio
+         *  itself is read and written with UsbAudio_Read/UsbAudio_Write. */
+        bool usb_audio;
+
+        Config() : periph(INTERNAL), tx_retry_count(3), usb_audio(false) {}
     };
 
     void Init(Config config);

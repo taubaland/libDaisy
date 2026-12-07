@@ -214,6 +214,7 @@ Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_ll_utils.c
 # Middleware sources
 C_SOURCES += \
 Middlewares/Patched/ST/STM32_USB_Device_Library/Class/CDC/Src/usbd_cdc.c \
+Middlewares/Patched/ST/STM32_USB_Device_Library/Class/CDC/Src/usbd_uac.c \
 Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_core.c \
 Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_ctlreq.c \
 Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_ioreq.c \

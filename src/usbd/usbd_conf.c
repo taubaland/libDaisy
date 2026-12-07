@@ -417,7 +417,7 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
         hpcd_USB_OTG_FS.Init.speed                   = PCD_SPEED_FULL;
         hpcd_USB_OTG_FS.Init.dma_enable              = DISABLE;
         hpcd_USB_OTG_FS.Init.phy_itface              = PCD_PHY_EMBEDDED;
-        hpcd_USB_OTG_FS.Init.Sof_enable              = DISABLE;
+        hpcd_USB_OTG_FS.Init.Sof_enable              = ENABLE;
         hpcd_USB_OTG_FS.Init.low_power_enable        = DISABLE;
         hpcd_USB_OTG_FS.Init.lpm_enable              = DISABLE;
         hpcd_USB_OTG_FS.Init.battery_charging_enable = ENABLE;
@@ -454,9 +454,12 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
         HAL_PCD_RegisterIsoInIncpltCallback(&hpcd_USB_OTG_FS,
                                             PCD_ISOINIncompleteCallback);
 #endif /* USE_HAL_PCD_REGISTER_CALLBACKS */
+        // 320 words in all: RX, EP0, MIDI/CDC bulk IN, audio IN (EP2), feedback (EP3)
         HAL_PCDEx_SetRxFiFo(&hpcd_USB_OTG_FS, 0x80);
-        HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, 0, 0x40);
-        HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, 1, 0x80);
+        HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, 0, 0x30);
+        HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, 1, 0x20);
+        HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, 2, 0x64);
+        HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, 3, 0x08);
     }
     if(pdev->id == DEVICE_HS)
     {

@@ -15,6 +15,12 @@ static int16_t           rec_ring[RING_FRAMES * 2];
 static volatile uint32_t play_wr, play_rd, rec_wr, rec_rd;
 static volatile uint8_t  play_on, rec_on, play_primed;
 static volatile uint8_t  in_busy, fb_busy;
+/* A host that never reads the feedback endpoint (Windows' UAC 1.0 driver may
+ * not) leaves every feedback packet unsent, and queueing one in the SOF handler
+ * costs the record packet queued in the same frame. So stop offering feedback
+ * once FB_GIVE_UP packets have gone unread without one ever being read. */
+#define FB_GIVE_UP 3U
+static volatile uint8_t fb_seen, fb_miss;
 static uint8_t           alt[4];
 static uint32_t          sof_n;
 static volatile uint32_t dbg[8];
@@ -44,6 +50,7 @@ void uac_init(USBD_HandleTypeDef* pdev)
     (void)pdev;
     memset(alt, 0, sizeof alt);
     play_on = rec_on = play_primed = in_busy = fb_busy = 0;
+    fb_seen = fb_miss = 0;
     play_wr = play_rd = rec_wr = rec_rd = 0;
     set_feedback(PLAY_TARGET * 16);
 }
@@ -56,6 +63,7 @@ static void close_play(USBD_HandleTypeDef* pdev)
         USBD_LL_CloseEP(pdev, UAC_FB_EP);
     }
     play_on = play_primed = fb_busy = 0;
+    fb_seen = fb_miss = 0;
 }
 
 static void close_rec(USBD_HandleTypeDef* pdev)
@@ -200,6 +208,7 @@ uint8_t uac_data_in(USBD_HandleTypeDef* pdev, uint8_t epnum)
     else if(epnum == (UAC_FB_EP & 0xFU))
     {
         fb_busy = 0;
+        fb_seen = 1;
         dbg[2]++;
     }
     return USBD_OK;
@@ -215,7 +224,11 @@ uint8_t uac_iso_in_incomplete(USBD_HandleTypeDef* pdev, uint8_t epnum)
         if(ep == UAC_IN_EP)
             in_busy = 0;
         else
+        {
             fb_busy = 0;
+            if(!fb_seen && fb_miss < 255)
+                fb_miss++;
+        }
     }
     return USBD_OK;
 }
@@ -245,7 +258,7 @@ uint8_t uac_sof(USBD_HandleTypeDef* pdev)
         if((sof_n % FB_PERIOD) == 0)
         {
             set_feedback(play_avg_x16);
-            if(!fb_busy)
+            if(!fb_busy && (fb_seen || fb_miss < FB_GIVE_UP))
             {
                 fb_busy = 1;
                 if(USBD_LL_Transmit(pdev, UAC_FB_EP, fb_buf, 3) != USBD_OK)
